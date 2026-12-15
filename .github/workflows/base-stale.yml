@@ -62,6 +62,8 @@ jobs:
           days-before-close: ${{ inputs.days-before-close }}
           exempt-issue-labels: ${{ inputs.exempt-labels }}
           exempt-pr-labels: ${{ inputs.exempt-labels }}
+          stale-issue-label: stale
+          stale-pr-label: stale
           stale-issue-message: ${{ inputs.stale-issue-message }}
           stale-pr-message: ${{ inputs.stale-pr-message }}
           close-issue-message: ${{ inputs.close-issue-message }}
