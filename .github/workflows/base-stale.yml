@@ -1,0 +1,63 @@
+---
+name: 'Mark stale issues and pull requests'
+# yamllint disable-line rule:truthy
+on:
+  workflow_call:
+    inputs:
+      days-before-stale:
+        description: 'Idle days before an item is marked stale'
+        type: string
+        default: '90'
+      days-before-close:
+        description: 'Idle days after the stale label before closing; -1 never closes'
+        type: string
+        default: '-1'
+      exempt-labels:
+        description: 'Comma separated labels exempt from staling'
+        type: string
+        default: ''
+      operations-per-run:
+        description: 'API operation cap per run'
+        type: string
+        default: '30'
+      exempt-draft-pr:
+        description: 'Exempt draft pull requests from staling'
+        type: string
+        default: 'false'
+      stale-issue-message:
+        description: 'Comment when an issue is marked stale'
+        type: string
+        required: true
+      stale-pr-message:
+        description: 'Comment when a pull request is marked stale'
+        type: string
+        required: true
+      close-issue-message:
+        description: 'Comment when a stale issue is closed'
+        type: string
+        default: ''
+      close-pr-message:
+        description: 'Comment when a stale pull request is closed'
+        type: string
+        default: ''
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93  # v11.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          operations-per-run: ${{ inputs.operations-per-run }}
+          exempt-draft-pr: ${{ inputs.exempt-draft-pr }}
+          days-before-stale: ${{ inputs.days-before-stale }}
+          days-before-close: ${{ inputs.days-before-close }}
+          exempt-issue-labels: ${{ inputs.exempt-labels }}
+          exempt-pr-labels: ${{ inputs.exempt-labels }}
+          stale-issue-message: ${{ inputs.stale-issue-message }}
+          stale-pr-message: ${{ inputs.stale-pr-message }}
+          close-issue-message: ${{ inputs.close-issue-message }}
+          close-pr-message: ${{ inputs.close-pr-message }}
