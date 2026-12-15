@@ -24,6 +24,10 @@ on:
         description: 'Exempt draft pull requests from staling'
         type: string
         default: 'false'
+      debug-only:
+        description: 'Log the candidates without applying labels or comments'
+        type: string
+        default: 'false'
       stale-issue-message:
         description: 'Comment when an issue is marked stale'
         type: string
@@ -50,7 +54,8 @@ jobs:
     steps:
       - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93  # v11.0.0
         with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          repo-token: ${{ github.token }}
+          debug-only: ${{ inputs.debug-only }}
           operations-per-run: ${{ inputs.operations-per-run }}
           exempt-draft-pr: ${{ inputs.exempt-draft-pr }}
           days-before-stale: ${{ inputs.days-before-stale }}
