@@ -1,51 +1,104 @@
-#!/usr/bin/env bash
+#!/usr/bin/env python3
 # Copyright SUSE LLC
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-set -euo pipefail
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
 
-prove_cmd=(prove -I .)
+VERBOSE_ARGS = ("-v", "--verbose")
+DISABLED_VALUES = ("", "0")
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[mK]")
+TIMESTAMP = re.compile(r"^\[\d{2}:\d{2}:\d{2}\]\s*")
+IGNORED_LINES = (
+    re.compile(r"x?t/.*\.t\s*\.+"),
+    re.compile(r"\s*\d+\.\.\d+.*"),
+    re.compile(r"^# "),
+    re.compile(r"Files=.*Tests="),
+    re.compile(r"Result: "),
+    re.compile(r"All tests successful\."),
+)
 
-# skip the check for unhandled output when running in verbose mode
-for arg in "$@"; do [[ $arg =~ ^(-v|--verbose)$ ]] && TEST_VERBOSE=$arg && break; done
-if [[ ${TEST_VERBOSE:-} && $TEST_VERBOSE != 0 ]]; then
-    echo "Skipping TAP output check as tests are running in verbose mode (arg/env: $TEST_VERBOSE) ..."
-    exec "${prove_cmd[@]}" "$@"
-fi
 
-echo "Running prove with TAP output check ..."
+def parse_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument(
+        "--help-wrapper", action="help", help="Show this message and exit."
+    )
+    parser.add_argument(
+        "--unbuffer",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Enable/disable unbuffer for immediate output.",
+    )
+    return parser.parse_known_args(argv)
 
-# use unbuffer if available and stdout is a terminal for immediate output
-[[ -t 1 ]] && unbuffer_cmd=("$(which unbuffer 2> /dev/null)") || unbuffer_cmd=()
 
-OUTPUT=$(mktemp)
-"${unbuffer_cmd[@]}" "${prove_cmd[@]}" "$@" 2>&1 | tee "$OUTPUT"
+def filter_output(output: str) -> str:
+    unhandled = []
+    for line in output.splitlines():
+        line = TIMESTAMP.sub("", ANSI_ESCAPE.sub("", line).replace("\r", ""))
+        if line.strip() and not any(pattern.search(line) for pattern in IGNORED_LINES):
+            unhandled.append(line)
+    return "\n".join(unhandled)
 
-STATUS=${PIPESTATUS[0]}
 
-if [ "$STATUS" -ne 0 ]; then
-    echo "not ok - prove failed"
-    exit "$STATUS"
-fi
+def verbose_reason(args: list[str]) -> str:
+    for arg in args:
+        if arg in VERBOSE_ARGS:
+            return arg
+    return os.environ.get("TEST_VERBOSE", "")
 
-UNHANDLED=$(sed --regexp-extended \
-    -e 's/\x1b\[[0-9;]*[mK]//g' \
-    -e 's/\r//g' \
-    -e 's/^\[[0-9]{2}:[0-9]{2}:[0-9]{2}\][[:space:]]*//' \
-    -e '/x?t\/.*\.t\s*\.+/d' \
-    -e '/\s*[0-9]+\.\.[0-9]+.*/d' \
-    -e '/^# /d' \
-    -e '/Files=.*Tests=/d' \
-    -e '/Result: /d' \
-    -e '/All tests successful\./d' \
-    "$OUTPUT")
 
-if [ -n "$UNHANDLED" ]; then
-    echo "not ok - unhandled output found:"
-    echo "$UNHANDLED"
-    echo "Run with PROVE=tools/prove_wrapper to reproduce locally"
-    exit 1
-else
-    echo "ok - no unhandled output found"
-    exit 0
-fi
+def main() -> int:
+    options, args = parse_args(sys.argv[1:])
+    prove_cmd = ["prove", "-I", "."] + args
+
+    verbose = verbose_reason(args)
+    if verbose not in DISABLED_VALUES:
+        print(
+            f"Skipping TAP output check as tests are running in verbose mode (arg/env: {verbose}) ..."
+        )
+        os.execvp(prove_cmd[0], prove_cmd)
+
+    print("Running prove with TAP output check ...")
+    unbuffer_path = shutil.which("unbuffer")
+    if options.unbuffer and unbuffer_path and sys.stdout.isatty():
+        prove_cmd = [unbuffer_path] + prove_cmd
+
+    try:
+        with subprocess.Popen(
+            prove_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        ) as process:
+            output = []
+            for line in process.stdout:
+                print(line, end="", flush=True)
+                output.append(line)
+            status = process.wait()
+    except OSError as error:
+        print(f"not ok - prove failed: {error}")
+        return 1
+
+    if status != 0:
+        print("not ok - prove failed")
+        return status
+
+    unhandled = filter_output("".join(output))
+    if unhandled:
+        print("not ok - unhandled output found:")
+        print(unhandled)
+        print("Run with PROVE=tools/prove_wrapper to reproduce locally")
+        return 1
+    print("ok - no unhandled output found")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
